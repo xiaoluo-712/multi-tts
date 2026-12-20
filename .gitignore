@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# Local settings, secrets and generated files
+.env
+.env.*
+config.json
+*.local.json
+*.key
+*.pem
+*.tmp
+*.log
+*.zip
+output/
+outputs/
+
+# Audio and model weights
+*.wav
+*.pcm
+*.mp3
+*.ogg
+*.aac
+*.m4a
+*.flac
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
