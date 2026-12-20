@@ -1,0 +1,4 @@
+interface:
+  display_name: "多引擎语音合成"
+  short_description: "将文字转为语音，支持阿里云、本地 GPT-SoVITS 和系统朗读"
+  default_prompt: "用 $multi-tts 将这段文字合成为本地中文语音，保存为 WAV 文件。"
