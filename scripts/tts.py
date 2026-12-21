@@ -3,7 +3,11 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
+import re
+import secrets
+import stat
 import sys
 
 import audio
@@ -46,9 +50,47 @@ def parse_args(argv=None):
     source = synth.add_mutually_exclusive_group(required=True)
     source.add_argument("--text", help="待朗读的纯文本")
     source.add_argument("--input", help="UTF-8 文本文件，- 代表标准输入")
-    synth.add_argument("--output", type=Path, required=True, help="输出 .wav 路径")
+    synth.add_argument("--output", type=Path, help="输出 .wav 路径，使用 --openclaw 时可省略")
+    synth.add_argument("--openclaw", action="store_true",
+                       help="在当前工作区内生成 WAV 并返回 OpenClaw 附件指令，默认自动命名")
     synth.add_argument("--force", action="store_true", help="成功后替换已有输出")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.command == "synth" and args.output is None and not args.openclaw:
+        synth.error("请指定 --output 输出路径，或用 --openclaw 自动命名。")
+    return args
+
+
+def openclaw_target(output):
+    """附件以当前工作目录为根，拒绝可改变 MEDIA 指令含义的路径。"""
+    if output is None:
+        for _ in range(4):
+            output = Path(f"multi-tts-{secrets.token_hex(12)}.wav")
+            if not os.path.lexists(output):
+                break
+        else:
+            raise FileExistsError("无法自动命名，请指定未占用的 --output 路径。")
+    if output.anchor or output.suffix.lower() != ".wav":
+        raise ValueError("--openclaw 需要当前工作区中的相对 .wav 路径。")
+    current = Path()
+    for part in output.parts:
+        if (part.startswith((" ", ".")) or part.endswith((" ", "."))
+                or not re.fullmatch(r"[\w .（）()-]+", part)):
+            raise ValueError("附件路径请使用文字、数字、空格、点、括号、下划线或短横线，不能以点或空格开头或结尾。")
+        current /= part
+        if os.name == "nt":
+            reserved = os.path.isreserved(part) if hasattr(os.path, "isreserved") else current.is_reserved()
+            if reserved:
+                raise ValueError("附件路径包含系统保留名称。")
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("附件路径不能经过符号链接或目录联接。")
+    reference = "./" + output.as_posix()
+    if " " in reference:
+        reference = f'"{reference}"'
+    return output, "MEDIA:" + reference
 
 
 def read_config(args):
@@ -131,14 +173,20 @@ def run(args):
                 raise ValueError("找不到指定音色，请用 voices 查看本机已安装的语音包。")
             status["voices"] = names
         return status
-    output = args.output.expanduser()
+    if args.openclaw:
+        output, media = openclaw_target(args.output)
+    else:
+        output = args.output.expanduser()
     if output.exists():
         protected = [args.input, config.get("ref_audio"), config.get("server_ref_audio"), args.config or DEFAULT_CONFIG]
         for path in protected:
             if path and path != "-" and Path(path).expanduser().resolve() == output.resolve():
                 raise ValueError("输出路径不能覆盖输入、配置或参考音频。")
     parts = audio.split_text(read_text(args), limit)
-    result = audio.render(output, parts, lambda part: adapter.synthesize(part, config), args.force)
+    result = audio.render(output, parts, lambda part: adapter.synthesize(part, config),
+                          args.force and args.output is not None)
+    if args.openclaw:
+        result["openclaw_media"] = media
     return {"provider": provider, **result}
 
 
