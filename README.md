@@ -1,6 +1,6 @@
 # multi-tts
 
-在 Codex 中把一段文字或整篇文稿读成 WAV。默认使用 Windows 本机语音，也可以接入本地 GPT-SoVITS、兼容语音服务或阿里云。脚本使用 Python 3.10+ 标准库，支持独立运行。
+在 [Codex](#安装到-codex) 或 [OpenClaw](#openclaw) 中把一段文字或整篇文稿读成 WAV。默认使用 Windows 本机语音，也可以接入本地 GPT-SoVITS、兼容语音服务或阿里云。脚本使用 Python 3.10+ 标准库，支持独立运行。
 
 > 用 $multi-tts 把「欢迎收听今天的故事」读成中文男声，语速稍慢，保存为开场.wav。
 
@@ -15,6 +15,45 @@
 | `dashscope` | [阿里云百炼](references/aliyun.md#百炼-qwen-tts) 的 API Key | 千问 Qwen-TTS，默认音色 Cherry |
 
 只有 `local` 依赖 Windows。其他引擎通过 HTTP 接口工作，本仓库不包含语音模型、录音或服务端。
+
+## OpenClaw
+
+### 按需合成和发送附件
+
+在目标工作区运行以下命令。也可以将仓库解压到工作区的 `skills/multi-tts/` 或共享的 `~/.openclaw/skills/multi-tts/`。单独安装在 `~/.codex/skills/` 时，OpenClaw 默认看不到这个副本。
+
+```sh
+openclaw skills install git:xiaoluo-712/multi-tts
+openclaw skills info multi-tts --json
+```
+
+新开一个会话，输入下面的请求。若列表仍未更新，请检查 [技能目录与筛选设置](https://docs.openclaw.ai/tools/skills)，必要时重启 Gateway。
+
+> /skill multi-tts 用本机离线语音朗读「你好，欢迎收听」，把 WAV 作为附件返回当前聊天。
+
+代理需要有权读取技能、执行 Python 和写入会话工作区。容器内的 `127.0.0.1` 指向容器自身。若需直接验证，以下 PowerShell 示例从实际安装目录定位脚本。某些客户端会在 JSON 前打印日志，这时可手动将 `$dir` 设为输出中的 `baseDir`。
+
+```powershell
+$dir = (openclaw skills info multi-tts --json | ConvertFrom-Json).baseDir
+python -X utf8 -B (Join-Path $dir 'scripts/tts.py') synth --openclaw --provider local --text '你好，欢迎收听。'
+```
+
+`--openclaw` 会自动生成文件名，也接受 `--output '试听/旁白 1.wav'` 这样的工作区内相对路径。成功时 JSON 包含 `output`、`seconds` 和 `openclaw_media` 等字段。代理按 [OpenClaw 附件协议](https://docs.openclaw.ai/reference/rich-output-protocol) 将解析后的 `openclaw_media` 独占一行返回，或按渠道要求调用消息工具。附件在客户端中的展示取决于渠道。
+
+### 可选接入内置 /tts
+
+如果希望使用 `/tts audio` 或自动朗读回复，可复用 OpenClaw 内置的 [tts-local-cli](https://docs.openclaw.ai/tools/tts/configuration)。单独使用技能无需此步骤。先在 **Gateway 所在主机** 用该主机可执行的 Python 生成 JSON 片段。脚本只打印配置，默认使用本机语音并关闭自动朗读。
+
+| 验证版本 | 配置位置 | 在技能目录执行 |
+| --- | --- | --- |
+| OpenClaw 2026.12.17 | 顶层 `tts` | `python -X utf8 -B scripts/openclaw_config.py --layout root` |
+| QClaw 内置 OpenClaw 2026.6.5 | `messages.tts` | `python -X utf8 -B scripts/openclaw_config.py --layout messages` |
+
+1. 只选与本机配置结构相符的一行。可加 `--provider sovits` 等选项固定使用已配置的引擎。脚本将 Python 和 `tts.py` 的绝对路径写入片段，目录移动后需重新生成。朗读文本通过标准输入传递。
+2. 备份当前配置，将片段合并到活动的 `openclaw.json`，保留其余配置。检查原有的语音偏好、同名 persona 和渠道覆盖。运行 `openclaw config validate`，通过后让 Gateway 重新加载配置。
+3. 用 `/tts status` 检查当前语音服务，必要时用 `/tts provider tts-local-cli` 和 `/tts persona multi-tts-only` 选择新设置。用 `/tts audio 你好，欢迎收听` 做单次测试。需要自动朗读时再使用 `/tts on`，关闭用 `/tts off`。详见 [语音命令](https://docs.openclaw.ai/tools/tts/commands)。
+
+配置将 `multi-tts-only` 绑定到本地命令，关闭模型指令覆盖。OpenClaw 的其他偏好、自动摘要及服务回退仍可能影响最终行为。敏感内容请直接调用本技能的离线引擎。使用云端引擎前请确认文本可外发、Gateway 进程能读取所需环境变量，并注意自动朗读会持续产生合成请求。部分语音消息渠道需 FFmpeg 转码为 Opus。
 
 ## 安装到 Codex
 
